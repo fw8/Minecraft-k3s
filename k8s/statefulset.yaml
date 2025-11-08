@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minecraft-fabric
+spec:
+  serviceName: minecraft
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minecraft
+  template:
+    metadata:
+      labels:
+        app: minecraft
+    spec:
+      containers:
+      # Minecraft Fabric Server
+      - name: minecraft
+        image: itzg/minecraft-server:latest
+        env:
+        - name: EULA
+          value: "TRUE"
+        - name: TYPE
+          value: "FABRIC"
+        - name: VERSION
+          value: "1.21.10"
+        - name: MEMORY
+          value: "4G"
+        - name: ENABLE_RCON
+          value: "true"
+        - name: RCON_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minecraft-credentials
+              key: RCON_PASSWORD
+        - name: RCON_PORT
+          value: "25575"
+        # Optionale Mods beim Start herunterladen
+        # - name: MODS
+        #   value: "https://cdn.modrinth.com/data/P7dR8mSH/versions/fabric-api-0.92.0.jar"
+        ports:
+        - containerPort: 25565
+          name: minecraft
+          protocol: TCP
+        - containerPort: 25575
+          name: rcon
+          protocol: TCP
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        resources:
+          requests:
+            memory: "4Gi"
+            cpu: "1000m"
+          limits:
+            memory: "6Gi"
+            cpu: "3000m"
+        livenessProbe:
+          tcpSocket:
+            port: 25565
+          initialDelaySeconds: 120
+          periodSeconds: 30
+        readinessProbe:
+          tcpSocket:
+            port: 25565
+          initialDelaySeconds: 60
+          periodSeconds: 10
+      
+      # SFTP Sidecar Container
+      - name: sftp
+        image: atmoz/sftp:alpine
+        ports:
+        - containerPort: 22
+          name: sftp
+          protocol: TCP
+        volumeMounts:
+        - name: data
+          mountPath: /home/mcadmin/minecraft
+        env:
+        - name: SFTP_USERS
+          valueFrom:
+            secretKeyRef:
+              name: minecraft-credentials
+              key: SFTP_USERNAME
+        envFrom:
+        - secretRef:
+            name: minecraft-credentials
+        args:
+          - "$(SFTP_USERNAME):$(SFTP_PASSWORD):1000:1000:minecraft"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+  
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: local-path
+      resources:
+        requests:
+          storage: 20Gi

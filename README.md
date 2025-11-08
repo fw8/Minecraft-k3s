@@ -1,0 +1,380 @@
+# Minecraft Fabric Server für k3s mit SFTP
+
+Dieses Projekt enthält alle nötigen Kubernetes-Manifeste für einen Minecraft Fabric Server mit SFTP-Zugriff für Mods/Plugins.
+
+## 📁 Projektstruktur
+
+```
+minecraft-k3s/
+├── k8s/
+│   ├── statefulset.yaml    # Minecraft Server + SFTP Sidecar (inkl. PVC)
+│   ├── service.yaml        # Service für externe Zugriffe
+│   ├── kustomization.yaml  # Kustomize Konfiguration
+│   ├── .env                # Credentials (nicht in Git!)
+│   └── .env.example        # Beispiel für .env Datei
+├── manage.sh               # Management Script
+├── .gitignore              # Git Ignore-Liste
+└── README.md               # Diese Datei
+```
+
+## 🚀 Deployment
+
+### 1. .env Datei erstellen
+
+**WICHTIG:** Kopiere `k8s/.env.example` nach `k8s/.env` und passe die Werte an:
+
+```bash
+cp k8s/.env.example k8s/.env
+```
+
+Bearbeite dann die `k8s/.env` Datei mit deinen eigenen Zugangsdaten:
+
+```bash
+# k8s/.env
+SFTP_USERNAME=dein-username
+SFTP_PASSWORD=dein-sicheres-passwort
+RCON_PASSWORD=dein-rcon-passwort
+```
+
+**Hinweis:** Die `k8s/.env` Datei wird **nicht** in Git committet (siehe `.gitignore`).
+
+### 2. Optional: Minecraft Version anpassen
+
+In `k8s/statefulset.yaml` kannst du die Minecraft-Version ändern:
+
+```yaml
+- name: VERSION
+  value: "1.21.10"  # Deine gewünschte Version
+```
+
+### 3. Namespace erstellen
+
+```bash
+# Namespace erstellen
+kubectl create namespace minecraft
+```
+
+### 4. Mit Kustomize deployen
+
+```bash
+# Alle Manifeste mit Kustomize anwenden
+kubectl apply -k k8s/
+
+# Status prüfen
+kubectl get pods -n minecraft
+kubectl get svc minecraft -n minecraft
+```
+
+**Alternativ: Ohne Kustomize**
+
+```bash
+# Secret manuell aus .env erstellen
+kubectl create secret generic minecraft-credentials \
+  --from-env-file=k8s/.env \
+  -n minecraft
+
+# Manifeste anwenden
+kubectl apply -f k8s/statefulset.yaml -f k8s/service.yaml
+```
+
+### 5. Warten bis der Server bereit ist
+
+```bash
+# Pod-Logs verfolgen
+kubectl logs -f minecraft-fabric-0 -c minecraft -n minecraft
+
+# Warte bis du siehst: "Done! For help, type "help""
+```
+
+## 🎮 Zugriff
+
+### Minecraft Server
+
+```bash
+# IP-Adresse des Services ermitteln
+kubectl get svc minecraft -n minecraft
+
+# Verbinde dich mit:
+# <EXTERNAL-IP>:25565
+```
+
+### SFTP Zugriff
+
+```bash
+# Mit SFTP-Client verbinden
+sftp -P 2222 <dein-username>@<EXTERNAL-IP>
+
+# Oder mit FileZilla / WinSCP:
+# Host: <EXTERNAL-IP>
+# Port: 2222
+# Protocol: SFTP
+# Username: <aus 02-secret.yaml>
+# Password: <aus 02-secret.yaml>
+```
+
+### Verzeichnisstruktur auf SFTP
+
+```
+/home/mcadmin/minecraft/
+├── mods/                # Fabric Mods hier ablegen
+├── config/              # Mod-Konfigurationen
+├── world/               # Welt-Daten
+├── server.properties    # Server-Konfiguration
+├── banned-players.json
+├── ops.json
+└── whitelist.json
+```
+
+## 📦 Mods installieren
+
+### Via SFTP
+
+1. Verbinde dich per SFTP
+2. Navigiere zu `minecraft/mods/`
+3. Lade deine `.jar` Dateien hoch
+4. Server neu starten:
+
+```bash
+kubectl rollout restart statefulset minecraft-fabric -n minecraft
+```
+
+### Via kubectl cp
+
+```bash
+# Einzelne Mod kopieren
+kubectl cp ./fabric-api.jar minecraft-fabric-0:/data/mods/ -c minecraft -n minecraft
+
+# Ganzes Verzeichnis kopieren
+kubectl cp ./mods/ minecraft-fabric-0:/data/mods/ -c minecraft -n minecraft
+```
+
+### Automatisch beim Start
+
+In `03-statefulset.yaml` kannst du die `MODS` Environment-Variable aktivieren:
+
+```yaml
+- name: MODS
+  value: "https://cdn.modrinth.com/data/P7dR8mSH/versions/fabric-api.jar,https://..."
+```
+
+## 🔧 Verwaltung
+
+### Server neu starten
+
+```bash
+kubectl rollout restart statefulset minecraft-fabric -n minecraft
+```
+
+### Server-Logs ansehen
+
+```bash
+# Live-Logs
+kubectl logs -f minecraft-fabric-0 -c minecraft -n minecraft
+
+# SFTP-Logs
+kubectl logs minecraft-fabric-0 -c sftp -n minecraft
+```
+
+### In Container einsteigen
+
+```bash
+# Minecraft Container
+kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- bash
+
+# SFTP Container
+kubectl exec -it minecraft-fabric-0 -c sftp -n minecraft -- sh
+```
+
+### RCON verwenden
+
+```bash
+# RCON-Client installieren (falls nicht vorhanden)
+# Ubuntu/Debian: apt install mcrcon
+# macOS: brew install mcrcon
+
+# Verbinden
+mcrcon -H <EXTERNAL-IP> -P 25575 -p minecraft
+
+# Oder im Pod:
+kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- rcon-cli
+```
+
+### Backup erstellen
+
+```bash
+# Backup des gesamten Volumes
+kubectl exec minecraft-fabric-0 -c minecraft -n minecraft -- tar czf /tmp/backup.tar.gz -C /data .
+kubectl cp minecraft-fabric-0:/tmp/backup.tar.gz ./backup-$(date +%Y%m%d).tar.gz -c minecraft -n minecraft
+
+# Oder direkt vom Host (k3s):
+sudo tar czf ~/minecraft-backup-$(date +%Y%m%d).tar.gz -C /var/lib/rancher/k3s/storage/pvc-* .
+```
+
+## ⚙️ Konfiguration
+
+### Ressourcen anpassen
+
+In `03-statefulset.yaml`:
+
+```yaml
+resources:
+  requests:
+    memory: "4Gi"    # Mindestanforderung
+    cpu: "1000m"     # 1 CPU-Core
+  limits:
+    memory: "6Gi"    # Maximum
+    cpu: "3000m"     # 3 CPU-Cores
+```
+
+### Storage vergrößern
+
+Das StatefulSet erstellt automatisch PVCs. Um den Storage zu vergrößern:
+
+1. Erst ein Backup erstellen!
+2. In `k8s/statefulset.yaml` die Storage-Größe anpassen (Zeile 105):
+   ```yaml
+   resources:
+     requests:
+       storage: 50Gi  # Größe anpassen
+   ```
+3. StatefulSet und PVC löschen und neu erstellen:
+   ```bash
+   kubectl delete statefulset minecraft-fabric -n minecraft
+   kubectl delete pvc data-minecraft-fabric-0 -n minecraft
+   kubectl apply -k k8s/
+   ```
+
+⚠️ **Achtung:** Dies löscht bestehende Daten! Vorher Backup machen!
+
+## 🐛 Troubleshooting
+
+### Pod startet nicht
+
+```bash
+# Pod-Status prüfen
+kubectl describe pod minecraft-fabric-0 -n minecraft
+
+# Events ansehen
+kubectl get events -n minecraft --sort-by='.lastTimestamp'
+```
+
+### Server ist langsam
+
+- Erhöhe `MEMORY` in `03-statefulset.yaml`
+- Prüfe CPU-Auslastung: `kubectl top pod minecraft-fabric-0 -n minecraft`
+- Logs auf Errors prüfen
+
+### SFTP-Verbindung schlägt fehl
+
+```bash
+# SFTP Container läuft?
+kubectl get pod minecraft-fabric-0 -n minecraft -o jsonpath='{.status.containerStatuses[?(@.name=="sftp")].ready}'
+
+# Port-Forwarding zum Testen
+kubectl port-forward minecraft-fabric-0 2222:22 -n minecraft
+sftp -P 2222 mcadmin@localhost
+```
+
+### Storage voll
+
+```bash
+# Verwendung prüfen
+kubectl exec minecraft-fabric-0 -c minecraft -n minecraft -- df -h /data
+
+# Alte Backups löschen
+kubectl exec minecraft-fabric-0 -c minecraft -n minecraft -- find /data -name "*.backup" -delete
+```
+
+## 📚 Weitere Informationen
+
+- [itzg/minecraft-server Dokumentation](https://github.com/itzg/docker-minecraft-server)
+- [Fabric Mod-Liste](https://modrinth.com/mods?f=categories%3Afabric)
+- [k3s Dokumentation](https://docs.k3s.io/)
+
+## 🔐 Sicherheitshinweise
+
+### ⚠️ Wichtig: Server-Sicherheit
+
+Dein Server ist mit LoadBalancer-Service **direkt aus dem Internet erreichbar** über alle konfigurierten Ports:
+- Port 25565 (Minecraft)
+- Port 2222 (SFTP)
+- Port 25575 (RCON)
+
+### Risiken ohne Firewall:
+
+1. **Brute-Force-Angriffe** auf SFTP-Zugang
+2. **RCON-Zugriff** bei schwachen Passwörtern
+3. **DDoS-Angriffe** auf den Minecraft-Server
+4. **Unerwünschte Spieler** können sich verbinden
+
+### Empfohlene Sicherheitsmaßnahmen:
+
+#### 1. Firewall einrichten
+
+Limitiere den Zugriff auf bestimmte IP-Adressen (am Router oder mit Kubernetes NetworkPolicy):
+
+```yaml
+# Beispiel: network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: minecraft-access
+  namespace: minecraft
+spec:
+  podSelector:
+    matchLabels:
+      app: minecraft
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - ipBlock:
+        cidr: DEINE_IP/32  # Nur deine IP erlauben
+```
+
+#### 2. Whitelist aktivieren
+
+Nur bekannte Spieler zulassen:
+
+```bash
+kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- rcon-cli "whitelist on"
+kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- rcon-cli "whitelist add DeinUsername"
+```
+
+#### 3. Stärkere Passwörter verwenden
+
+- **SFTP:** Ändere `SFTP_PASSWORD` in `02-secret.yaml`
+- **RCON:** Ändere `RCON_PASSWORD` in `03-statefulset.yaml` (Standard: `minecraft`)
+
+Beispiel für starkes RCON-Passwort:
+```yaml
+- name: RCON_PASSWORD
+  value: "DeInSiChErEsP@ssw0rd!2024"
+```
+
+#### 4. VPN nutzen (empfohlen)
+
+Greife nur über VPN auf den Server zu:
+- **Tailscale** (einfach, kostenlos für private Nutzung)
+- **WireGuard** (flexibel, selbst gehostet)
+- **OpenVPN** (etabliert, umfangreich)
+
+Mit VPN kannst du den Service-Type von `LoadBalancer` auf `ClusterIP` ändern und nur über VPN zugreifen.
+
+#### 5. Fail2Ban für SFTP
+
+Schütze SFTP vor Brute-Force-Angriffen durch automatisches Blocken nach fehlgeschlagenen Login-Versuchen.
+
+### Grundlegende Sicherheits-Checkliste:
+
+- ✅ Ändere die Standard-Passwörter in `02-secret.yaml`
+- ✅ Verwende starke Passwörter für SFTP und RCON
+- ✅ Aktiviere Whitelist für Minecraft
+- ✅ Betreibe den Server nicht direkt im Internet ohne Firewall
+- ✅ Regelmäßige Backups erstellen
+- ✅ Halte die Container-Images aktuell
+- ✅ Überwache die Logs auf verdächtige Aktivitäten
+
+## 📝 Lizenz
+
+Dieses Setup ist frei verwendbar. Minecraft selbst unterliegt den Mojang-Lizenzbedingungen.

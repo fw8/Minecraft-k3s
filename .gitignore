@@ -1,0 +1,15 @@
+# Secrets und sensible Daten
+k8s/.env
+
+# Backup-Dateien
+*.tar.gz
+*.backup
+
+# Editor-Dateien
+.vscode/
+.idea/
+*.swp
+*~
+
+# Lokale Konfiguration
+local-config.yaml

@@ -1,0 +1,68 @@
+# Minecraft Server Erweiterte Konfiguration
+# 
+# Diese Datei zeigt alle verfügbaren Umgebungsvariablen des itzg/minecraft-server Images
+# Kommentiere die gewünschten Optionen aus und füge sie zu 03-statefulset.yaml hinzu
+
+# === Server Basis-Konfiguration ===
+# - name: VERSION
+#   value: "1.20.4"                    # Minecraft Version
+# - name: TYPE
+#   value: "FABRIC"                    # Server Type: VANILLA, FABRIC, FORGE, PAPER, etc.
+# - name: MEMORY
+#   value: "4G"                        # Heap Memory für den Server
+
+# === Server Properties ===
+# - name: DIFFICULTY
+#   value: "normal"                    # peaceful, easy, normal, hard
+# - name: MODE
+#   value: "survival"                  # creative, survival, adventure, spectator
+# - name: MAX_PLAYERS
+#   value: "20"
+# - name: MOTD
+#   value: "A Minecraft Server on k3s!"
+# - name: PVP
+#   value: "true"
+# - name: VIEW_DISTANCE
+#   value: "10"
+# - name: SPAWN_PROTECTION
+#   value: "16"
+# - name: ALLOW_NETHER
+#   value: "true"
+# - name: ENABLE_COMMAND_BLOCK
+#   value: "false"
+
+# === Whitelist & OPs ===
+# - name: WHITELIST
+#   value: "player1,player2"           # Komma-separierte Liste
+# - name: OPS
+#   value: "admin1,admin2"             # Komma-separierte Liste
+# - name: ENABLE_WHITELIST
+#   value: "false"
+
+# === RCON (Remote Console) ===
+# - name: ENABLE_RCON
+#   value: "true"
+# - name: RCON_PASSWORD
+#   value: "minecraft"
+# - name: RCON_PORT
+#   value: "25575"
+
+# === Performance ===
+# - name: MAX_TICK_TIME
+#   value: "60000"                     # -1 für unbegrenzt
+# - name: SIMULATION_DISTANCE
+#   value: "10"
+
+# === Mods automatisch herunterladen ===
+# - name: MODS
+#   value: |
+#     https://cdn.modrinth.com/data/P7dR8mSH/versions/fabric-api.jar
+#     https://cdn.modrinth.com/data/AANobbMI/versions/sodium.jar
+
+# === Weitere Optionen ===
+# - name: ONLINE_MODE
+#   value: "true"                      # Mojang-Account-Verifizierung
+# - name: ENFORCE_SECURE_PROFILE
+#   value: "true"
+# - name: SNOOPER_ENABLED
+#   value: "false"
