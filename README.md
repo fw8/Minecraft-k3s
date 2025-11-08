@@ -108,8 +108,8 @@ sftp -P 2222 <dein-username>@<EXTERNAL-IP>
 # Host: <EXTERNAL-IP>
 # Port: 2222
 # Protocol: SFTP
-# Username: <aus 02-secret.yaml>
-# Password: <aus 02-secret.yaml>
+# Username: <aus k8s/.env>
+# Password: <aus k8s/.env>
 ```
 
 ### Verzeichnisstruktur auf SFTP
@@ -150,7 +150,7 @@ kubectl cp ./mods/ minecraft-fabric-0:/data/mods/ -c minecraft -n minecraft
 
 ### Automatisch beim Start
 
-In `03-statefulset.yaml` kannst du die `MODS` Environment-Variable aktivieren:
+In `k8s/statefulset.yaml` kannst du die `MODS` Environment-Variable aktivieren:
 
 ```yaml
 - name: MODS
@@ -214,7 +214,7 @@ sudo tar czf ~/minecraft-backup-$(date +%Y%m%d).tar.gz -C /var/lib/rancher/k3s/s
 
 ### Ressourcen anpassen
 
-In `03-statefulset.yaml`:
+In `k8s/statefulset.yaml`:
 
 ```yaml
 resources:
@@ -260,7 +260,7 @@ kubectl get events -n minecraft --sort-by='.lastTimestamp'
 
 ### Server ist langsam
 
-- Erhöhe `MEMORY` in `03-statefulset.yaml`
+- Erhöhe `MEMORY` in `k8s/statefulset.yaml`
 - Prüfe CPU-Auslastung: `kubectl top pod minecraft-fabric-0 -n minecraft`
 - Logs auf Errors prüfen
 
@@ -343,13 +343,14 @@ kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- rcon-cli "white
 
 #### 3. Stärkere Passwörter verwenden
 
-- **SFTP:** Ändere `SFTP_PASSWORD` in `02-secret.yaml`
-- **RCON:** Ändere `RCON_PASSWORD` in `03-statefulset.yaml` (Standard: `minecraft`)
+- **SFTP:** Ändere `SFTP_PASSWORD` in `k8s/.env`
+- **RCON:** Ändere `RCON_PASSWORD` in `k8s/.env`
 
-Beispiel für starkes RCON-Passwort:
-```yaml
-- name: RCON_PASSWORD
-  value: "DeInSiChErEsP@ssw0rd!2024"
+Beispiel für starke Passwörter in `k8s/.env`:
+```bash
+SFTP_USERNAME=dein-username
+SFTP_PASSWORD=DeInSiChErEsP@ssw0rd!2024
+RCON_PASSWORD=AnDeResSiChErEsP@ssw0rd!2024
 ```
 
 #### 4. VPN nutzen (empfohlen)
@@ -367,7 +368,7 @@ Schütze SFTP vor Brute-Force-Angriffen durch automatisches Blocken nach fehlges
 
 ### Grundlegende Sicherheits-Checkliste:
 
-- ✅ Ändere die Standard-Passwörter in `02-secret.yaml`
+- ✅ Ändere die Standard-Passwörter in `k8s/.env`
 - ✅ Verwende starke Passwörter für SFTP und RCON
 - ✅ Aktiviere Whitelist für Minecraft
 - ✅ Betreibe den Server nicht direkt im Internet ohne Firewall
