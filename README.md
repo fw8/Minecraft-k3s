@@ -378,4 +378,6 @@ Schütze SFTP vor Brute-Force-Angriffen durch automatisches Blocken nach fehlges
 
 ## 📝 Lizenz
 
-Dieses Setup ist frei verwendbar. Minecraft selbst unterliegt den Mojang-Lizenzbedingungen.
+Dieses Setup ist unter [CC0 1.0 Universal (Public Domain)](LICENSE) lizenziert und damit frei verwendbar.
+
+Minecraft selbst unterliegt den Mojang-Lizenzbedingungen.
