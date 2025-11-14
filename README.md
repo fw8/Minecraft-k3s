@@ -1,14 +1,17 @@
 # Minecraft Fabric Server für k3s mit SFTP
 
-Dieses Projekt enthält alle nötigen Kubernetes-Manifeste für einen Minecraft Fabric Server mit SFTP-Zugriff für Mods/Plugins.
+Dieses Projekt enthält alle nötigen Kubernetes-Manifeste für einen Minecraft Fabric Server mit separatem SFTP-Server für Mods/Plugins.
 
 ## 📁 Projektstruktur
 
 ```
 minecraft-k3s/
 ├── k8s/
-│   ├── statefulset.yaml    # Minecraft Server + SFTP Sidecar (inkl. PVC)
-│   ├── service.yaml        # Service für externe Zugriffe
+│   ├── pvc.yaml            # Shared PersistentVolumeClaim
+│   ├── statefulset.yaml    # Minecraft Fabric Server
+│   ├── service.yaml        # Service für Minecraft
+│   ├── sftp-deployment.yaml # Separater SFTP Server
+│   ├── sftp-service.yaml   # Service für SFTP
 │   ├── kustomization.yaml  # Kustomize Konfiguration
 │   ├── .env                # Credentials (nicht in Git!)
 │   └── .env.example        # Beispiel für .env Datei
@@ -16,6 +19,20 @@ minecraft-k3s/
 ├── .gitignore              # Git Ignore-Liste
 └── README.md               # Diese Datei
 ```
+
+## 🏗️ Architektur
+
+Dieses Setup verwendet eine **getrennte Architektur** für maximale Verfügbarkeit:
+
+- **Minecraft Server**: Läuft als StatefulSet (`minecraft-fabric-0`)
+- **SFTP Server**: Läuft als separates Deployment (`minecraft-sftp-xxx`)
+- **Shared Storage**: Beide teilen sich das gleiche PersistentVolumeClaim (`minecraft-data`)
+
+**Vorteil**: Wenn der Minecraft-Server crasht, läuft SFTP weiter! Du kannst dann:
+- Logs lesen
+- Fehlerhafte Mods entfernen
+- Configs anpassen
+- Den Server reparieren
 
 ## 🚀 Deployment
 
@@ -100,7 +117,12 @@ kubectl get svc minecraft -n minecraft
 
 ### SFTP Zugriff
 
+Der SFTP-Server läuft **unabhängig** vom Minecraft-Server und ist auch bei Minecraft-Crashes erreichbar!
+
 ```bash
+# SFTP Service IP ermitteln
+kubectl get svc minecraft-sftp -n minecraft
+
 # Mit SFTP-Client verbinden
 sftp -P 2222 <dein-username>@<EXTERNAL-IP>
 
@@ -168,21 +190,21 @@ kubectl rollout restart statefulset minecraft-fabric -n minecraft
 ### Server-Logs ansehen
 
 ```bash
-# Live-Logs
-kubectl logs -f minecraft-fabric-0 -c minecraft -n minecraft
+# Minecraft Live-Logs
+kubectl logs -f minecraft-fabric-0 -n minecraft
 
-# SFTP-Logs
-kubectl logs minecraft-fabric-0 -c sftp -n minecraft
+# SFTP-Logs (separater Pod)
+kubectl logs -f deployment/minecraft-sftp -n minecraft
 ```
 
 ### In Container einsteigen
 
 ```bash
 # Minecraft Container
-kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- bash
+kubectl exec -it minecraft-fabric-0 -n minecraft -- bash
 
-# SFTP Container
-kubectl exec -it minecraft-fabric-0 -c sftp -n minecraft -- sh
+# SFTP Container (separater Pod)
+kubectl exec -it deployment/minecraft-sftp -n minecraft -- sh
 ```
 
 ### RCON verwenden
@@ -196,15 +218,19 @@ kubectl exec -it minecraft-fabric-0 -c sftp -n minecraft -- sh
 mcrcon -H <EXTERNAL-IP> -P 25575 -p minecraft
 
 # Oder im Pod:
-kubectl exec -it minecraft-fabric-0 -c minecraft -n minecraft -- rcon-cli
+kubectl exec -it minecraft-fabric-0 -n minecraft -- rcon-cli
 ```
 
 ### Backup erstellen
 
 ```bash
 # Backup des gesamten Volumes
-kubectl exec minecraft-fabric-0 -c minecraft -n minecraft -- tar czf /tmp/backup.tar.gz -C /data .
-kubectl cp minecraft-fabric-0:/tmp/backup.tar.gz ./backup-$(date +%Y%m%d).tar.gz -c minecraft -n minecraft
+kubectl exec minecraft-fabric-0 -n minecraft -- tar czf /tmp/backup.tar.gz -C /data .
+kubectl cp minecraft-fabric-0:/tmp/backup.tar.gz ./backup-$(date +%Y%m%d).tar.gz -n minecraft
+
+# Oder via SFTP (auch wenn Minecraft crashed!)
+sftp -P 2222 <username>@<EXTERNAL-IP>
+# Dann Verzeichnisse lokal herunterladen
 
 # Oder direkt vom Host (k3s):
 sudo tar czf ~/minecraft-backup-$(date +%Y%m%d).tar.gz -C /var/lib/rancher/k3s/storage/pvc-* .
@@ -228,20 +254,29 @@ resources:
 
 ### Storage vergrößern
 
-Das StatefulSet erstellt automatisch PVCs. Um den Storage zu vergrößern:
+Um den Storage zu vergrößern:
 
-1. Erst ein Backup erstellen!
-2. In `k8s/statefulset.yaml` die Storage-Größe anpassen (Zeile 105):
+1. **Erst ein Backup erstellen!**
+2. In `k8s/pvc.yaml` die Storage-Größe anpassen:
    ```yaml
    resources:
      requests:
        storage: 50Gi  # Größe anpassen
    ```
-3. StatefulSet und PVC löschen und neu erstellen:
+3. Beide Pods stoppen und PVC neu erstellen:
    ```bash
+   # Backup erstellen!
+   kubectl cp minecraft-fabric-0:/data ./backup-$(date +%Y%m%d) -n minecraft
+
+   # Pods und PVC löschen
    kubectl delete statefulset minecraft-fabric -n minecraft
-   kubectl delete pvc data-minecraft-fabric-0 -n minecraft
+   kubectl delete deployment minecraft-sftp -n minecraft
+   kubectl delete pvc minecraft-data -n minecraft
+
+   # Neu deployen und Daten zurückspielen
    kubectl apply -k k8s/
+   # Warten bis Pod läuft, dann:
+   kubectl cp ./backup-$(date +%Y%m%d) minecraft-fabric-0:/data -n minecraft
    ```
 
 ⚠️ **Achtung:** Dies löscht bestehende Daten! Vorher Backup machen!
@@ -267,22 +302,39 @@ kubectl get events -n minecraft --sort-by='.lastTimestamp'
 ### SFTP-Verbindung schlägt fehl
 
 ```bash
-# SFTP Container läuft?
-kubectl get pod minecraft-fabric-0 -n minecraft -o jsonpath='{.status.containerStatuses[?(@.name=="sftp")].ready}'
+# SFTP Pod läuft?
+kubectl get pods -n minecraft -l app=minecraft-sftp
+
+# SFTP Logs prüfen
+kubectl logs -f deployment/minecraft-sftp -n minecraft
 
 # Port-Forwarding zum Testen
-kubectl port-forward minecraft-fabric-0 2222:22 -n minecraft
+kubectl port-forward deployment/minecraft-sftp 2222:22 -n minecraft
 sftp -P 2222 mcadmin@localhost
+```
+
+### Minecraft crashed, SFTP-Zugriff zum Debuggen
+
+Das ist genau der Vorteil der getrennten Architektur:
+
+```bash
+# SFTP läuft noch, auch wenn Minecraft crashed
+sftp -P 2222 <username>@<EXTERNAL-IP>
+
+# Dann:
+# - Logs ansehen: cd minecraft/logs && get latest.log
+# - Fehlerhafte Mods entfernen: cd minecraft/mods && rm problem-mod.jar
+# - Configs anpassen: cd minecraft/config
 ```
 
 ### Storage voll
 
 ```bash
 # Verwendung prüfen
-kubectl exec minecraft-fabric-0 -c minecraft -n minecraft -- df -h /data
+kubectl exec minecraft-fabric-0 -n minecraft -- df -h /data
 
-# Alte Backups löschen
-kubectl exec minecraft-fabric-0 -c minecraft -n minecraft -- find /data -name "*.backup" -delete
+# Alte Logs/Backups löschen (via SFTP oder kubectl)
+kubectl exec minecraft-fabric-0 -n minecraft -- find /data/logs -name "*.log.gz" -mtime +7 -delete
 ```
 
 ## 📚 Weitere Informationen

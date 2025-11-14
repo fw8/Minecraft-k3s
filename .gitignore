@@ -4,6 +4,8 @@ k8s/.env
 # Backup-Dateien
 *.tar.gz
 *.backup
+minecraft-backup/
+backup-*/
 
 # Editor-Dateien
 .vscode/

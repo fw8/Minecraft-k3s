@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minecraft-sftp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minecraft-sftp
+  template:
+    metadata:
+      labels:
+        app: minecraft-sftp
+    spec:
+      containers:
+      - name: sftp
+        image: atmoz/sftp:alpine
+        ports:
+        - containerPort: 22
+          name: sftp
+          protocol: TCP
+        volumeMounts:
+        - name: data
+          mountPath: /home/mcadmin/minecraft
+        env:
+        - name: SFTP_USERS
+          valueFrom:
+            secretKeyRef:
+              name: minecraft-credentials
+              key: SFTP_USERNAME
+        envFrom:
+        - secretRef:
+            name: minecraft-credentials
+        args:
+          - "$(SFTP_USERNAME):$(SFTP_PASSWORD):1000:1000:minecraft"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        livenessProbe:
+          tcpSocket:
+            port: 22
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          tcpSocket:
+            port: 22
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: minecraft-data

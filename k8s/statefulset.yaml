@@ -66,41 +66,7 @@ spec:
           initialDelaySeconds: 60
           periodSeconds: 10
       
-      # SFTP Sidecar Container
-      - name: sftp
-        image: atmoz/sftp:alpine
-        ports:
-        - containerPort: 22
-          name: sftp
-          protocol: TCP
-        volumeMounts:
-        - name: data
-          mountPath: /home/mcadmin/minecraft
-        env:
-        - name: SFTP_USERS
-          valueFrom:
-            secretKeyRef:
-              name: minecraft-credentials
-              key: SFTP_USERNAME
-        envFrom:
-        - secretRef:
-            name: minecraft-credentials
-        args:
-          - "$(SFTP_USERNAME):$(SFTP_PASSWORD):1000:1000:minecraft"
-        resources:
-          requests:
-            memory: "128Mi"
-            cpu: "100m"
-          limits:
-            memory: "256Mi"
-            cpu: "200m"
-  
-  volumeClaimTemplates:
-  - metadata:
-      name: data
-    spec:
-      accessModes: ["ReadWriteOnce"]
-      storageClassName: local-path
-      resources:
-        requests:
-          storage: 20Gi
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: minecraft-data

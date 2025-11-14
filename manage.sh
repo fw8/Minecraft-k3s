@@ -5,6 +5,7 @@ set -e
 
 NAMESPACE="minecraft"
 STATEFULSET="minecraft-fabric"
+SFTP_DEPLOYMENT="minecraft-sftp"
 POD="${STATEFULSET}-0"
 K8S_DIR="k8s"
 
@@ -44,12 +45,14 @@ function deploy() {
 }
 
 function delete() {
-    print_warn "This will delete the Minecraft server (but keep the data)."
+    print_warn "This will delete the Minecraft server and SFTP (but keep the data)."
     read -p "Are you sure? (yes/no): " confirm
     if [ "$confirm" == "yes" ]; then
-        kubectl delete service minecraft -n ${NAMESPACE}
-        kubectl delete statefulset ${STATEFULSET} -n ${NAMESPACE}
-        kubectl delete secret minecraft-credentials -n ${NAMESPACE}
+        kubectl delete service minecraft -n ${NAMESPACE} || true
+        kubectl delete service ${SFTP_DEPLOYMENT} -n ${NAMESPACE} || true
+        kubectl delete statefulset ${STATEFULSET} -n ${NAMESPACE} || true
+        kubectl delete deployment ${SFTP_DEPLOYMENT} -n ${NAMESPACE} || true
+        kubectl delete secret minecraft-credentials -n ${NAMESPACE} || true
         print_info "Server deleted. PVC still exists. Use './manage.sh delete-all' to remove data too."
     else
         print_info "Cancelled."
@@ -61,7 +64,7 @@ function delete_all() {
     read -p "Are you ABSOLUTELY sure? Type 'DELETE' to confirm: " confirm
     if [ "$confirm" == "DELETE" ]; then
         kubectl delete -k ${K8S_DIR}/ || true
-        kubectl delete pvc data-${STATEFULSET}-0 -n ${NAMESPACE} || true
+        kubectl delete pvc minecraft-data -n ${NAMESPACE} || true
         print_info "Everything deleted."
     else
         print_info "Cancelled."
@@ -72,10 +75,10 @@ function status() {
     print_info "Checking status..."
     echo ""
     echo "=== Pods ==="
-    kubectl get pods -l app=minecraft -n ${NAMESPACE}
+    kubectl get pods -n ${NAMESPACE}
     echo ""
     echo "=== Services ==="
-    kubectl get svc minecraft -n ${NAMESPACE}
+    kubectl get svc -n ${NAMESPACE}
     echo ""
     echo "=== PVC ==="
     kubectl get pvc -n ${NAMESPACE}
@@ -83,12 +86,17 @@ function status() {
 
 function logs() {
     print_info "Showing Minecraft logs (Ctrl+C to exit)..."
-    kubectl logs -f ${POD} -c minecraft -n ${NAMESPACE}
+    kubectl logs -f ${POD} -n ${NAMESPACE}
 }
 
 function logs_sftp() {
     print_info "Showing SFTP logs..."
-    kubectl logs ${POD} -c sftp -n ${NAMESPACE}
+    SFTP_POD=$(kubectl get pod -n ${NAMESPACE} -l app=minecraft-sftp -o jsonpath='{.items[0].metadata.name}')
+    if [ -z "$SFTP_POD" ]; then
+        print_error "SFTP pod not found"
+        exit 1
+    fi
+    kubectl logs -f ${SFTP_POD} -n ${NAMESPACE}
 }
 
 function restart() {
@@ -101,25 +109,30 @@ function restart() {
 function backup() {
     BACKUP_FILE="minecraft-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
     print_info "Creating backup: ${BACKUP_FILE}"
-    kubectl exec ${POD} -c minecraft -n ${NAMESPACE} -- tar czf /tmp/backup.tar.gz -C /data .
-    kubectl cp ${POD}:/tmp/backup.tar.gz ./${BACKUP_FILE} -c minecraft -n ${NAMESPACE}
-    kubectl exec ${POD} -c minecraft -n ${NAMESPACE} -- rm /tmp/backup.tar.gz
+    kubectl exec ${POD} -n ${NAMESPACE} -- tar czf /tmp/backup.tar.gz -C /data .
+    kubectl cp ${POD}:/tmp/backup.tar.gz ./${BACKUP_FILE} -n ${NAMESPACE}
+    kubectl exec ${POD} -n ${NAMESPACE} -- rm /tmp/backup.tar.gz
     print_info "Backup saved to: ${BACKUP_FILE}"
 }
 
 function shell() {
     print_info "Opening shell in Minecraft container..."
-    kubectl exec -it ${POD} -c minecraft -n ${NAMESPACE} -- bash
+    kubectl exec -it ${POD} -n ${NAMESPACE} -- bash
 }
 
 function shell_sftp() {
     print_info "Opening shell in SFTP container..."
-    kubectl exec -it ${POD} -c sftp -n ${NAMESPACE} -- sh
+    SFTP_POD=$(kubectl get pod -n ${NAMESPACE} -l app=minecraft-sftp -o jsonpath='{.items[0].metadata.name}')
+    if [ -z "$SFTP_POD" ]; then
+        print_error "SFTP pod not found"
+        exit 1
+    fi
+    kubectl exec -it ${SFTP_POD} -n ${NAMESPACE} -- sh
 }
 
 function rcon() {
     print_info "Connecting to RCON..."
-    kubectl exec -it ${POD} -c minecraft -n ${NAMESPACE} -- rcon-cli
+    kubectl exec -it ${POD} -n ${NAMESPACE} -- rcon-cli
 }
 
 function info() {
@@ -145,7 +158,7 @@ function upload_mod() {
         exit 1
     fi
     print_info "Uploading mod: $1"
-    kubectl cp "$1" ${POD}:/data/mods/ -c minecraft -n ${NAMESPACE}
+    kubectl cp "$1" ${POD}:/data/mods/ -n ${NAMESPACE}
     print_info "Mod uploaded. Restart server to load it: ./manage.sh restart"
 }
 

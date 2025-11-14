@@ -12,11 +12,6 @@ spec:
     targetPort: 25565
     name: minecraft
     protocol: TCP
-  # SFTP Port (umgemappt auf 2222 um Konflikte zu vermeiden)
-  - port: 2222
-    targetPort: 22
-    name: sftp
-    protocol: TCP
   # RCON Port (optional, für Remote-Management)
   - port: 25575
     targetPort: 25575
